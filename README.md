@@ -1,34 +1,43 @@
 # INF432_PF_G06 - Sistema de Soporte a la Toma de Decisiones (Olist E-Commerce)
 
-Proyecto de Data Warehouse sobre el *Brazilian E-Commerce Public Dataset by Olist* (Kaggle),
-organizado en tres capas (Bronce, Plata, Oro) sobre SQL Server, con consultas analíticas
-(ROLLUP/CUBE, funciones de ventana) y vistas preparadas para minería de datos.
+Proyecto de Data Warehouse sobre el *Brazilian E-Commerce Public Dataset by Olist* (Kaggle)
+y una segunda fuente heterogénea (JSON de feriados nacionales de Brasil), organizado en tres
+capas (Bronce, Plata, Oro) sobre SQL Server, con consultas analíticas (ROLLUP/CUBE, funciones
+de ventana) y vistas preparadas para minería de datos.
 
 ## Integrantes (Grupo G06)
 * **Integrante 1:** Orlando Ponce Lucana (Arquitectura, Data Warehouse Bronce/Plata/Oro y Power BI)
 * **Integrante 2:** Edioban Pérez León (Minería de Datos en Python, Despliegue y QA)
 
-## Rubro y Fuente de Datos
+## Rubro y Fuentes de Datos
 * **Rubro:** Comercio electrónico y logística de última milla.
-* **Dataset:** Brazilian E-Commerce Public Dataset by Olist (Kaggle), 9 archivos CSV en `data/raw/`.
+* **Fuente 1 (CSV):** Brazilian E-Commerce Public Dataset by Olist (Kaggle), 9 archivos CSV en
+  `data/raw/` (operación comercial y logística).
+* **Fuente 2 (JSON, heterogénea):** feriados nacionales de Brasil 2016-2018
+  (`data/raw/feriados_brasil.json`, formato JSON/UTF-16), que enriquece la dimensión de tiempo
+  con `es_feriado`. Referencia: BrasilAPI - Feriados Nacionais.
 
 ## Estructura del Repositorio
 * `sql/ejecutar_todo.sql`: orquestador que reconstruye todo el pipeline en orden.
 * `sql/00_base_y_esquemas/`: base de datos, esquemas y tablas de control ETL.
-* `sql/01_bronze/`: tablas, vistas de carga y `bronze.usp_cargar_bronze`.
-* `sql/02_silver/`: tablas depuradas y `silver.usp_cargar_silver`.
+* `sql/01_bronze/`: tablas, vistas de carga, `bronze.usp_cargar_bronze` (CSV) y
+  `bronze.usp_cargar_feriados` (JSON).
+* `sql/02_silver/`: tablas depuradas, `silver.usp_cargar_silver` (CSV) y
+  `silver.usp_cargar_feriados` (JSON).
 * `sql/03_gold/`: modelo estrella (`1_modelo_estrella_gold.sql`), carga
   (`02_cargar_gold.sql`) y documentación (`03_documentacion_gold.sql`: matriz de bus y
   diccionario de datos).
 * `sql/04_consultas/`: vistas de minería y consultas analíticas DSS.
 * `mineria/`: notebooks de Python (Prophet, ARIMA, K-Means, Árbol de Decisión).
 * `powerbi/`: archivo `.pbix` y exportación en `.pdf`.
-* `docs/`: informe técnico, bitácora ETL y diapositivas.
+* `docs/`: informe técnico, bitácora ETL y diapositivas. Incluye
+  `01_matriz_decisiones.md` (R1: 5 decisiones con decisor, frecuencia, KPI, datos Oro, técnica y
+  trazabilidad de algoritmos, consultas y páginas de Power BI).
 
 ## Requisitos
 * SQL Server (probado en SQL Server 2025 local, instancia `localhost`).
 * `sqlcmd` disponible en el PATH.
-* Permiso de lectura del servicio SQL Server sobre la carpeta de los CSV.
+* Permiso de lectura del servicio SQL Server sobre la carpeta `data/raw/` (CSV y JSON).
 
 ## Ejecución
 Ejecutar **desde la carpeta `sql\`** (las rutas `:r` del orquestador son relativas a ella):
@@ -43,16 +52,21 @@ sqlcmd -S localhost -E -C -b -i ejecutar_todo.sql
 * El script `00_base_y_esquemas/01_crear_bd_esquemas_control.sql` **elimina y recrea** la
   base `Olist_DW`; úsalo solo para una reconstrucción completa.
 
-### Ruta de los CSV
-La ruta es un parámetro del procedimiento (valor por defecto `C:\sql\olist_dwh\data\raw`):
+### Rutas de los archivos
+Las rutas son parámetros de cada procedimiento (valores por defecto en `C:\sql\olist_dwh\data\raw`):
 
 ```sql
-EXEC bronze.usp_cargar_bronze @ruta_datos = N'D:\datos\olist';
+EXEC bronze.usp_cargar_bronze   @ruta_datos = N'D:\datos\olist';
+EXEC bronze.usp_cargar_feriados @ruta_json  = N'D:\datos\olist\feriados_brasil.json';
 ```
 
-No se usa una ruta relativa porque `BULK INSERT` la resuelve contra el directorio de trabajo
-del servicio de SQL Server (no contra el repositorio) y fallaría. Por eso la ruta se pasa como
-parámetro explícito.
+No se usa una ruta relativa porque `BULK INSERT` y `OPENROWSET(BULK)` las resuelven contra el
+directorio de trabajo del servicio de SQL Server (no contra el repositorio) y fallarían. Por eso
+la ruta se pasa como parámetro explícito.
+
+> El JSON de feriados está en **UTF-16** a propósito: se lee con
+> `OPENROWSET(BULK ... SINGLE_NCLOB)` para preservar los acentos del portugués (un UTF-8 leído
+> como `varchar` produciría mojibake).
 
 ## Capas
 
@@ -62,12 +76,16 @@ parámetro explícito.
   (`archivo_origen`, `fecha_ingesta`) se llenan con `DEFAULT`.
 * `bronze.usp_cargar_bronze`: `BULK INSERT` dinámico, `CODEPAGE 65001`, terminador de línea
   por archivo (LF y CRLF), `TRY/CATCH` y transacción por tabla, bitácora en `etl.dwh_load_log`.
+* `bronze.feriados` + `bronze.usp_cargar_feriados`: fuente JSON cruda, leída con
+  `OPENROWSET(BULK ... SINGLE_NCLOB)` + `OPENJSON` (sin transformar).
 
 ### Plata (datos limpios)
 * `silver.olist_*` con `TRIM`, `TRY_CAST`, estandarización y deduplicación.
 * `silver.usp_cargar_silver`: `TRY/CATCH` y transacción por tabla; los valores inválidos se
   **rechazan** (no se convierten a 0) y se registran en `etl.dwh_rejected_rows`.
 * Georreferencia agregada por código postal (no se cuentan como rechazos).
+* `silver.feriados`: fechas `dd/mm/yyyy` convertidas con `TRY_CONVERT` (estilo 103), nombres
+  normalizados y duplicados por fecha eliminados; las fechas inválidas se registran como rechazo.
 
 ### Oro (modelo estrella)
 * Dimensiones SCD tipo 1 con `MERGE` (claves sustitutas estables entre recargas):
@@ -79,7 +97,13 @@ parámetro explícito.
   * `fact_pedidos`: una fila por pedido (pagos, cuotas, puntaje, entregas).
 * Se excluyen los pedidos `canceled` y `unavailable`.
 * Índices no clúster sobre las claves foráneas y fechas.
+* `dim_tiempo.es_feriado` se deriva de `silver.feriados` (dimensión conformada por dos fuentes).
 * `gold.matriz_bus` y `gold.diccionario_datos` documentan el modelo.
+* Tablas de **resultados de minería** (las llenan los notebooks leyendo solo de Oro y las
+  consume Power BI):
+  * Pronóstico (D1): `gold.pronostico_ventas_semanal`, `gold.metricas_pronostico`.
+  * Segmentación (D2): `gold.segmento_cliente`, `gold.metricas_clustering`.
+  * Clasificación (D3): `gold.clase_entrega`, `gold.metricas_clasificacion`.
 
 ### Consultas
 `sql/04_consultas/01_consultas_dss.sql` crea tres vistas de minería
@@ -99,19 +123,23 @@ categoría × año, ROLLUP año/trimestre, ranking de vendedores, segmentación 
 | `silver.olist_order_reviews` | 99.224 |
 | `silver.olist_products` | 32.951 |
 | `silver.olist_sellers` | 3.095 |
+| `silver.feriados` | 27 (desde 28 crudos: 1 duplicado eliminado) |
 | `gold.fact_ventas_items` | 112.101 |
 | `gold.fact_pedidos` | 98.199 |
 | `gold.dim_cliente` | 96.097 (96.096 + desconocido) |
 | `gold.dim_producto` | 32.952 (32.951 + desconocido) |
 | `gold.dim_vendedor` | 3.096 (3.095 + desconocido) |
-| `gold.dim_tiempo` | 803 |
+| `gold.dim_tiempo` | 803 (incluye `es_feriado` desde la fuente JSON) |
 
 Reconciliación: `SUM(fact_pedidos.valor_total)` = `SUM(fact_ventas_items.total_item)` =
 **15.735.527,03**; `SUM(fact_pedidos.monto_pagado)` = **15.738.221,95** (grano pedido).
-Las tres capas terminan con estado `OK` y 0 filas rechazadas.
+Las tres capas terminan con estado `OK` y 0 filas rechazadas (el duplicado de feriados se
+elimina por la regla de deduplicación, no como rechazo). Las cargas son re-ejecutables: se
+verificó una recarga completa sin recrear la base y los conteos, sumas y claves sustitutas se
+mantienen estables.
 
 ## Notas
-* La serie temporal útil cubre 20 meses (ene-2017 a ago-2018); revisar con el docente el
-  mínimo de períodos para Prophet/ARIMA.
-* El dataset son 9 CSV del mismo formato; evaluar agregar una fuente de otro tipo para
-  cumplir el requisito de fuentes heterogéneas.
+* Fuentes heterogéneas cubiertas: 9 CSV (Olist) + 1 JSON (feriados).
+* La serie temporal útil cubre 20 meses (ene-2017 a ago-2018) o ~101 semanas; alcanza el
+  mínimo de 36 períodos para Prophet/ARIMA, aunque la estacionalidad anual queda limitada
+  (< 2 años) y debe justificarse en el informe.

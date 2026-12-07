@@ -79,35 +79,41 @@ BEGIN
             SELECT @fecha_min AS fecha
             UNION ALL
             SELECT DATEADD(DAY, 1, fecha) FROM fechas WHERE fecha < @fecha_max
+        ),
+        feriados AS (
+            SELECT DISTINCT fecha_feriado FROM silver.feriados
         )
         MERGE gold.dim_tiempo AS t
         USING (
             SELECT
-                CAST(CONVERT(CHAR(8), fecha, 112) AS INT) AS fecha_key,
-                fecha,
-                DATEPART(YEAR, fecha)    AS anio,
-                DATEPART(QUARTER, fecha) AS trimestre,
-                DATEPART(MONTH, fecha)   AS mes,
-                DATENAME(MONTH, fecha)   AS nombre_mes,
-                CONVERT(CHAR(7), fecha, 120) AS anio_mes,
-                DATEPART(DAY, fecha)     AS dia_mes,
-                ((DATEPART(WEEKDAY, fecha) + @@DATEFIRST - 2) % 7) + 1 AS dia_semana_iso,
-                DATENAME(WEEKDAY, fecha) AS nombre_dia,
-                CASE WHEN ((DATEPART(WEEKDAY, fecha) + @@DATEFIRST - 2) % 7) + 1 IN (6, 7) THEN 1 ELSE 0 END AS es_fin_de_semana
-            FROM fechas
+                CAST(CONVERT(CHAR(8), f.fecha, 112) AS INT) AS fecha_key,
+                f.fecha,
+                DATEPART(YEAR, f.fecha)    AS anio,
+                DATEPART(QUARTER, f.fecha) AS trimestre,
+                DATEPART(MONTH, f.fecha)   AS mes,
+                DATENAME(MONTH, f.fecha)   AS nombre_mes,
+                CONVERT(CHAR(7), f.fecha, 120) AS anio_mes,
+                DATEPART(DAY, f.fecha)     AS dia_mes,
+                ((DATEPART(WEEKDAY, f.fecha) + @@DATEFIRST - 2) % 7) + 1 AS dia_semana_iso,
+                DATENAME(WEEKDAY, f.fecha) AS nombre_dia,
+                CASE WHEN ((DATEPART(WEEKDAY, f.fecha) + @@DATEFIRST - 2) % 7) + 1 IN (6, 7) THEN 1 ELSE 0 END AS es_fin_de_semana,
+                CASE WHEN fe.fecha_feriado IS NULL THEN 0 ELSE 1 END AS es_feriado
+            FROM fechas f
+            LEFT JOIN feriados fe ON fe.fecha_feriado = f.fecha
         ) AS s
         ON t.fecha_key = s.fecha_key
         WHEN MATCHED THEN UPDATE SET
             fecha = s.fecha, anio = s.anio, trimestre = s.trimestre, mes = s.mes,
             nombre_mes = s.nombre_mes, anio_mes = s.anio_mes, dia_mes = s.dia_mes,
-            dia_semana_iso = s.dia_semana_iso, nombre_dia = s.nombre_dia, es_fin_de_semana = s.es_fin_de_semana
+            dia_semana_iso = s.dia_semana_iso, nombre_dia = s.nombre_dia, es_fin_de_semana = s.es_fin_de_semana,
+            es_feriado = s.es_feriado
         WHEN NOT MATCHED BY TARGET THEN INSERT (
             fecha_key, fecha, anio, trimestre, mes, nombre_mes, anio_mes,
-            dia_mes, dia_semana_iso, nombre_dia, es_fin_de_semana
+            dia_mes, dia_semana_iso, nombre_dia, es_fin_de_semana, es_feriado
         )
         VALUES (
             s.fecha_key, s.fecha, s.anio, s.trimestre, s.mes, s.nombre_mes, s.anio_mes,
-            s.dia_mes, s.dia_semana_iso, s.nombre_dia, s.es_fin_de_semana
+            s.dia_mes, s.dia_semana_iso, s.nombre_dia, s.es_fin_de_semana, s.es_feriado
         )
         OPTION (MAXRECURSION 0, MAXDOP 1, MAX_GRANT_PERCENT = 50, MIN_GRANT_PERCENT = 0);
 

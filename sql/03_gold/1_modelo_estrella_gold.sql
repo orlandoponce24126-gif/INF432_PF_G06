@@ -26,6 +26,13 @@ GO
 IF OBJECT_ID('gold.fact_ventas_items', 'U') IS NOT NULL DROP TABLE gold.fact_ventas_items;
 IF OBJECT_ID('gold.fact_pedidos', 'U')      IS NOT NULL DROP TABLE gold.fact_pedidos;
 IF OBJECT_ID('gold.fact_ventas_pedido', 'U') IS NOT NULL DROP TABLE gold.fact_ventas_pedido;
+-- Resultados de mineria (los llenan los notebooks; se recrean en cada build)
+IF OBJECT_ID('gold.pronostico_ventas_semanal', 'U') IS NOT NULL DROP TABLE gold.pronostico_ventas_semanal;
+IF OBJECT_ID('gold.metricas_pronostico', 'U')       IS NOT NULL DROP TABLE gold.metricas_pronostico;
+IF OBJECT_ID('gold.segmento_cliente', 'U')           IS NOT NULL DROP TABLE gold.segmento_cliente;
+IF OBJECT_ID('gold.metricas_clustering', 'U')        IS NOT NULL DROP TABLE gold.metricas_clustering;
+IF OBJECT_ID('gold.clase_entrega', 'U')              IS NOT NULL DROP TABLE gold.clase_entrega;
+IF OBJECT_ID('gold.metricas_clasificacion', 'U')     IS NOT NULL DROP TABLE gold.metricas_clasificacion;
 IF OBJECT_ID('gold.dim_tiempo', 'U')    IS NOT NULL DROP TABLE gold.dim_tiempo;
 IF OBJECT_ID('gold.dim_cliente', 'U')   IS NOT NULL DROP TABLE gold.dim_cliente;
 IF OBJECT_ID('gold.dim_producto', 'U')  IS NOT NULL DROP TABLE gold.dim_producto;
@@ -46,7 +53,8 @@ CREATE TABLE gold.dim_tiempo (
     dia_mes          TINYINT      NOT NULL,
     dia_semana_iso   TINYINT      NOT NULL,             -- 1=Lunes .. 7=Domingo
     nombre_dia       VARCHAR(20)  NOT NULL,
-    es_fin_de_semana BIT          NOT NULL
+    es_fin_de_semana BIT          NOT NULL,
+    es_feriado       BIT          NOT NULL DEFAULT 0   -- 1 si es feriado (fuente JSON)
 );
 GO
 
@@ -150,4 +158,97 @@ GO
 CREATE NONCLUSTERED INDEX IX_fact_pedidos_tiempo  ON gold.fact_pedidos (fecha_pedido_key);
 CREATE NONCLUSTERED INDEX IX_fact_pedidos_cliente ON gold.fact_pedidos (cliente_sk);
 CREATE NONCLUSTERED INDEX IX_fact_pedidos_estado  ON gold.fact_pedidos (order_status);
+GO
+
+-- ---------------------------------------------------------------------
+-- 7. Tablas de RESULTADOS DE MINERIA (grano declarado)
+--    Las llenan los notebooks leyendo SOLO de Oro; Power BI las consume.
+--    Son tablas de salida (no forman parte del esquema estrella), por eso
+--    no llevan FK a las dimensiones.
+-- ---------------------------------------------------------------------
+
+-- 7.1 Pronostico semanal (Prophet / ARIMA / referencia NAIVE)
+--     Grano: una fila por modelo + semana.
+IF OBJECT_ID('gold.pronostico_ventas_semanal', 'U') IS NOT NULL DROP TABLE gold.pronostico_ventas_semanal;
+CREATE TABLE gold.pronostico_ventas_semanal (
+    modelo           VARCHAR(20)   NOT NULL,   -- PROPHET, ARIMA, NAIVE
+    fecha_semana     DATE          NOT NULL,   -- lunes de la semana
+    conjunto         VARCHAR(15)   NOT NULL,   -- ENTRENAMIENTO, PRUEBA, FUTURO
+    valor_real       DECIMAL(18,2) NULL,       -- NULL en FUTURO
+    valor_predicho   DECIMAL(18,2) NOT NULL,
+    limite_inferior  DECIMAL(18,2) NULL,       -- intervalo de confianza 95%
+    limite_superior  DECIMAL(18,2) NULL,
+    fecha_generacion DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_pronostico_ventas_semanal PRIMARY KEY (modelo, fecha_semana)
+);
+GO
+
+-- 7.2 Metricas de error del pronostico (RMSE/MAE/MAPE) por modelo
+IF OBJECT_ID('gold.metricas_pronostico', 'U') IS NOT NULL DROP TABLE gold.metricas_pronostico;
+CREATE TABLE gold.metricas_pronostico (
+    modelo           VARCHAR(20)   NOT NULL PRIMARY KEY,  -- PROPHET, ARIMA, NAIVE
+    rmse             DECIMAL(18,4) NULL,
+    mae              DECIMAL(18,4) NULL,
+    mape             DECIMAL(10,4) NULL,                  -- porcentaje
+    periodo_prueba   VARCHAR(50)   NULL,                  -- ej. 2018-06-04..2018-09-03
+    fecha_generacion DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+
+-- 7.3 Segmentacion de clientes (K-Means sobre RFM)
+--     Grano: una fila por cliente.
+IF OBJECT_ID('gold.segmento_cliente', 'U') IS NOT NULL DROP TABLE gold.segmento_cliente;
+CREATE TABLE gold.segmento_cliente (
+    cliente_sk         INT           NOT NULL PRIMARY KEY,
+    customer_unique_id VARCHAR(100)  NOT NULL,
+    cluster_id         INT           NULL,       -- etiqueta cruda de K-Means
+    segmento           VARCHAR(40)   NOT NULL,   -- VIP, Regular, Ocasional, En riesgo
+    r_score            TINYINT       NULL,
+    f_score            TINYINT       NULL,
+    m_score            TINYINT       NULL,
+    recencia_dias      INT           NULL,
+    frecuencia         INT           NULL,
+    monetario          DECIMAL(18,2) NULL,
+    fecha_generacion   DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE NONCLUSTERED INDEX IX_segmento_cliente_segmento ON gold.segmento_cliente (segmento);
+GO
+
+-- 7.4 Metricas del clustering
+IF OBJECT_ID('gold.metricas_clustering', 'U') IS NOT NULL DROP TABLE gold.metricas_clustering;
+CREATE TABLE gold.metricas_clustering (
+    algoritmo        VARCHAR(40)   NOT NULL PRIMARY KEY,  -- KMEANS
+    n_clusters       INT           NULL,
+    silhouette       DECIMAL(8,4)  NULL,
+    inertia          DECIMAL(18,4) NULL,
+    fecha_generacion DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+
+-- 7.5 Clasificacion de entregas (arbol de decision / kNN)
+--     Grano: una fila por pedido.
+IF OBJECT_ID('gold.clase_entrega', 'U') IS NOT NULL DROP TABLE gold.clase_entrega;
+CREATE TABLE gold.clase_entrega (
+    order_id         VARCHAR(100) NOT NULL PRIMARY KEY,
+    clase_predicha   BIT          NOT NULL,   -- 1 = entregado a tiempo
+    probabilidad     DECIMAL(6,4) NULL,
+    clase_real       BIT          NULL,
+    fecha_generacion DATETIME2    NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+CREATE NONCLUSTERED INDEX IX_clase_entrega_clase ON gold.clase_entrega (clase_predicha);
+GO
+
+-- 7.6 Metricas de clasificacion
+IF OBJECT_ID('gold.metricas_clasificacion', 'U') IS NOT NULL DROP TABLE gold.metricas_clasificacion;
+CREATE TABLE gold.metricas_clasificacion (
+    algoritmo         VARCHAR(40)   NOT NULL PRIMARY KEY,  -- ARBOL_DECISION, KNN
+    exactitud         DECIMAL(8,4)  NULL,
+    precision_modelo  DECIMAL(8,4)  NULL,
+    sensibilidad      DECIMAL(8,4)  NULL,                  -- recall
+    f1                DECIMAL(8,4)  NULL,
+    matriz_confusion  NVARCHAR(200) NULL,
+    fecha_generacion  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
 GO

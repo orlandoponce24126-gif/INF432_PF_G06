@@ -44,7 +44,7 @@ cuatro algoritmos y cada página de Power BI apunte a una fila de esta matriz.
 | **Pregunta analítica** | ¿Qué segmentos concentran el ingreso y cuáles requieren acción de retención? |
 | **Datos Oro** | `gold.vw_mineria_cliente`, `gold.dim_cliente`; salidas `gold.segmento_cliente`, `gold.metricas_clustering`. |
 | **Técnica** | **K-Means** sobre variables RFM estandarizadas; calidad con coeficiente de silueta. |
-| **Salida** | Etiqueta de segmento por cliente (VIP, Regular, Ocasional, En riesgo), guardada en Oro. |
+| **Salida** | Etiqueta por cliente (VIP/Recurrentes, Nuevos/activos, En riesgo/dormidos, Compra única), guardada en Oro. |
 
 ## D3 — Riesgo de entrega tardía por pedido
 
@@ -53,11 +53,11 @@ cuatro algoritmos y cada página de Power BI apunte a una fila de esta matriz.
 | **Decisión** | Priorizar la gestión logística de los pedidos con mayor probabilidad de entregarse tarde. |
 | **Decisor** | Gerente de Operaciones / Logística. |
 | **Frecuencia** | Semanal. |
-| **KPI (fórmula)** | % a tiempo = `SUM(entregado_a_tiempo) / COUNT(*)`; retraso medio = `AVG(dias_retraso_vs_estimado)`. |
+| **KPI (fórmula)** | % a tiempo = `SUM(entregado_a_tiempo) / COUNT(*)`; retraso medio = `AVG(dias_retraso_vs_estimado)` (evaluación operativa, no variable del modelo). |
 | **Pregunta analítica** | ¿Qué pedidos tienen alta probabilidad de retraso, dado su estado, tiempo estimado y región? |
-| **Datos Oro** | `gold.vw_mineria_pedido`, `gold.fact_pedidos`, `gold.dim_tiempo`, `gold.dim_cliente`; salidas `gold.clase_entrega`, `gold.metricas_clasificacion`. |
-| **Técnica** | **Árbol de decisión** (clasificación binaria `entregado_a_tiempo`); métricas exactitud, precisión, sensibilidad y F1. |
-| **Salida** | Clase predicha y probabilidad por pedido, guardadas en Oro. |
+| **Datos Oro** | `gold.fact_pedidos`, `gold.fact_ventas_items`, `gold.dim_cliente`, `gold.dim_vendedor`, `gold.dim_producto`, `gold.dim_tiempo`; salidas `gold.clase_entrega`, `gold.metricas_clasificacion`. |
+| **Técnica** | **Árbol de decisión** para riesgo de retraso (clase positiva = `tarde`); usa solo variables disponibles al comprar (sin `dias_entrega_real`, `dias_retraso_vs_estimado` ni reseñas). Métricas: exactitud, precisión, sensibilidad, F1 y AUC. |
+| **Salida** | Clase predicha (a tiempo/tarde) y probabilidad de entrega a tiempo por pedido, guardadas en Oro. |
 
 ## D4 — Desempeño comercial por categoría
 
@@ -94,7 +94,7 @@ cuatro algoritmos y cada página de Power BI apunte a una fila de esta matriz.
 | Prophet | D1 | `gold.pronostico_ventas_semanal`, `gold.metricas_pronostico` | `mineria/01_prophet.ipynb` |
 | ARIMA | D1 | `gold.pronostico_ventas_semanal`, `gold.metricas_pronostico` | `mineria/02_arima_y_comparacion.ipynb` |
 | K-Means | D2 | `gold.segmento_cliente`, `gold.metricas_clustering` | `mineria/03_kmeans.ipynb` |
-| Árbol de decisión | D3 | `gold.clase_entrega`, `gold.metricas_clasificacion` | `mineria/04_arbol.ipynb` |
+| Árbol de decisión | D3 | `gold.clase_entrega`, `gold.metricas_clasificacion` | `mineria/04_arbol_decision.ipynb` |
 
 ## Trazabilidad de las consultas SQL (R5)
 

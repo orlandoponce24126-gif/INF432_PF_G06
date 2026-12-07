@@ -38,6 +38,8 @@ de ventana) y vistas preparadas para minería de datos.
 * SQL Server (probado en SQL Server 2025 local, instancia `localhost`).
 * `sqlcmd` disponible en el PATH.
 * Permiso de lectura del servicio SQL Server sobre la carpeta `data/raw/` (CSV y JSON).
+* Python 3.12 con las versiones fijadas en `mineria/requirements.txt` (pandas 2.2.3,
+  prophet 1.1.7, cmdstanpy 1.3.2, etc.) para ejecutar los notebooks de minería.
 
 ## Ejecución
 Ejecutar **desde la carpeta `sql\`** (las rutas `:r` del orquestador son relativas a ella):
@@ -51,6 +53,19 @@ sqlcmd -S localhost -E -C -b -i ejecutar_todo.sql
   la ejecución ante el primer error.
 * El script `00_base_y_esquemas/01_crear_bd_esquemas_control.sql` **elimina y recrea** la
   base `Olist_DW`; úsalo solo para una reconstrucción completa.
+
+### Minería (Python)
+Con la capa Oro cargada, instalar dependencias y ejecutar los cuatro notebooks en orden:
+
+```powershell
+cd mineria
+python -m pip install -r requirements.txt
+python _ejecutar_notebooks.py
+```
+
+Los notebooks leen **solo** `gold`, son re-ejecutables (`DELETE` + `INSERT`) y repueblan las
+seis tablas de resultados. Las versiones están fijadas para evitar incompatibilidades de
+Prophet con pandas/CmdStan; `dw.preparar_prophet()` ajusta el wheel de Windows.
 
 ### Rutas de los archivos
 Las rutas son parámetros de cada procedimiento (valores por defecto en `C:\sql\olist_dwh\data\raw`):
@@ -138,8 +153,24 @@ elimina por la regla de deduplicación, no como rechazo). Las cargas son re-ejec
 verificó una recarga completa sin recrear la base y los conteos, sumas y claves sustitutas se
 mantienen estables.
 
+### Resultados de minería (canónicos)
+Serie de trabajo: **86 semanas** (74 de entrenamiento + 12 de prueba, 2018-06-04 a 2018-08-20)
+y 8 semanas futuras pronosticadas.
+
+| Modelo | RMSE | MAE | MAPE | Observación |
+|---|---:|---:|---:|---|
+| ARIMA(0,1,0) | 55.320,50 | 47.255,60 | 20,33 % | **Elegido** (menor RMSE) |
+| Prophet | 84.265,70 | 66.982,54 | 34,15 % | Cobertura IC95 = 58 % |
+| NAIVE | 64.306,39 | 54.757,72 | 21,59 % | Referencia |
+
+| Técnica | Resultado |
+|---|---|
+| K-Means | k=4, silueta=0,3671; 94.983 clientes: Nuevos/activos 36.444, Compra única 28.122, En riesgo 27.530, VIP 2.887 |
+| Árbol de decisión | exactitud=0,7298, precisión=0,1550, sensibilidad=0,6714, F1=0,2518, AUC=0,7583 (clase positiva = `tarde`); 29.825 pedidos en riesgo alto |
+
 ## Notas
 * Fuentes heterogéneas cubiertas: 9 CSV (Olist) + 1 JSON (feriados).
-* La serie temporal útil cubre 20 meses (ene-2017 a ago-2018) o ~101 semanas; alcanza el
-  mínimo de 36 períodos para Prophet/ARIMA, aunque la estacionalidad anual queda limitada
+* La serie temporal útil cubre 20 meses (ene-2017 a ago-2018): **86 semanas** en la ventana
+  limpia usada por los modelos (74 de entrenamiento + 12 de prueba), tras descartar la cola de
+  bajo volumen; supera el mínimo de 36 períodos, aunque la estacionalidad anual queda limitada
   (< 2 años) y debe justificarse en el informe.

@@ -11,7 +11,7 @@ de ventana) y vistas preparadas para minería de datos.
 
 ## Rubro y Fuentes de Datos
 * **Rubro:** Comercio electrónico y logística de última milla.
-* **Fuente 1 (CSV):** Brazilian E-Commerce Public Dataset by Olist (Kaggle), 9 archivos CSV en
+* **Fuente 1 (CSV):** Brazilian E-Commerce Public Dataset by Olist (Kaggle)  https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce , 9 archivos CSV en
   `data/raw/` (operación comercial y logística).
 * **Fuente 2 (JSON, heterogénea):** feriados nacionales de Brasil 2016-2018
   (`data/raw/feriados_brasil.json`, formato JSON/UTF-16), que enriquece la dimensión de tiempo

@@ -14,9 +14,9 @@ cuatro algoritmos y cada página de Power BI apunte a una fila de esta matriz.
 |----|----------|---------|-----------|---------|-----------|
 | D1 | Pronosticar la venta semanal | Gerente Comercial | Semanal | Prophet y ARIMA (comparados) | P2 |
 | D2 | Segmentar clientes para campañas | Gerente de Marketing / CRM | Trimestral | K-Means (RFM) | P3 |
-| D3 | Detectar pedidos con riesgo de entrega tardía | Gerente de Operaciones / Logística | Semanal | Árbol de decisión | P4 |
+| D3 | Detectar pedidos con riesgo de entrega tardía | Gerente de Operaciones / Logística | Semanal | Árbol de decisión | P5 |
 | D4 | Evaluar el desempeño comercial por categoría | Gerencia General | Mensual | OLAP (ROLLUP/CUBE + ventanas) | P1 |
-| D5 | Evaluar la logística y satisfacción por región | Gerente de Experiencia del Cliente | Mensual | OLAP (ventanas) | P5 |
+| D5 | Evaluar la logística y satisfacción por región | Gerente de Experiencia del Cliente | Mensual | OLAP (ventanas) | P4 |
 
 ---
 
@@ -115,7 +115,7 @@ cuatro algoritmos y cada página de Power BI apunte a una fila de esta matriz.
 | P1 | Resumen ejecutivo comercial (ventas, categorías, regiones) | D4 |
 | P2 | Pronóstico Prophet vs ARIMA (+ intervalo y error) | D1 |
 | P3 | Segmentación de clientes (K-Means / RFM) | D2 |
-| P4 | Riesgo de entrega tardía (árbol de decisión) | D3 |
-| P5 | Logística y satisfacción por región | D5 |
+| P4 | Logística y satisfacción por región | D5 |
+| P5 | Riesgo de entrega tardía (árbol de decisión) | D3 |
 
 > Power BI se conecta **solo** a la capa Oro (`gold`).
